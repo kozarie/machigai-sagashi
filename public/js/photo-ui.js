@@ -104,29 +104,6 @@ function redrawAltered(root) {
   session.altered = pixels;
 }
 
-function publishDebug(status) {
-  window.__machigai = {
-    ...(window.__machigai || {}),
-    ready: true,
-    mode: "photo",
-    status,
-    difficulty: session && session.difficulty,
-    seed: session && session.seed,
-    width: session && session.width,
-    height: session && session.height,
-    hintsLeft: play && play.hintsLeft,
-    endReason: play && play.endReason,
-    diffs: session ? session.diffs.map((diff) => ({ ...diff })) : [],
-    face: session && session.face,
-    core: session && session.core,
-    expire() {
-      if (!play || play.seconds == null) return;
-      play.started = Date.now() - (play.seconds + 1) * 1000;
-      play.tick();
-    },
-  };
-}
-
 function showPreview(blob, filename) {
   const sheet = document.createElement("section");
   sheet.className = "save-sheet";
@@ -238,7 +215,6 @@ function finish(reason, goMenu) {
   panel.append(again, back);
   play.root.append(panel);
   if (play.count) play.count.textContent = "あと0つ";
-  publishDebug(reason);
 }
 
 function startPlay(goMenu) {
@@ -379,7 +355,6 @@ function startPlay(goMenu) {
     hit.found = true;
     addCircle(root, hit.mark, "mark");
     updateHud();
-    publishDebug("play");
     if (session.diffs.every((diff) => diff.found)) finish("clear", goMenu);
   };
   bindTap(sceneA, onTap);
@@ -397,7 +372,6 @@ function startPlay(goMenu) {
       root.querySelectorAll(".hint-ring").forEach((node) => node.remove());
     }, 1600);
     updateHud();
-    publishDebug("play");
   });
   answerBtn.addEventListener("click", () => {
     if (!play || play.endReason) return;
@@ -411,7 +385,6 @@ function startPlay(goMenu) {
   redo.addEventListener("click", () => rebuild(goMenu));
   updateHud();
   play.timer = setInterval(() => play && play.tick(), 200);
-  publishDebug("play");
 }
 
 function showAdjust(goMenu) {
@@ -478,7 +451,6 @@ function showAdjust(goMenu) {
     }
     redrawAltered(pictures);
     showGuides(pictures, session.diffs);
-    publishDebug("adjust");
   });
   const levelBtn = document.createElement("button");
   levelBtn.type = "button";
@@ -499,7 +471,6 @@ function showAdjust(goMenu) {
   root.append(title, note, pictures, playBtn, redo, tweak, help, saves, levelBtn, back);
   app.append(root);
   showGuides(pictures, session.diffs);
-  publishDebug("adjust");
 }
 
 function rebuild(goMenu) {
@@ -576,7 +547,6 @@ function showDifficulties(goMenu) {
   });
   root.append(title, preview, cards, back);
   app.append(root);
-  publishDebug("choose");
 }
 
 export function openPhotoMode({ goMenu }) {
@@ -629,5 +599,4 @@ export function openPhotoMode({ goMenu }) {
   back.addEventListener("click", () => goMenu());
   root.append(title, lead, label, privacy, status, back);
   app.append(root);
-  publishDebug("upload");
 }
