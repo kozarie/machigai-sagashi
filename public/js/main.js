@@ -7,12 +7,14 @@ import {
   partView,
   pickDifference,
 } from "./puzzle.js";
+import { openPhotoMode } from "./photo-ui.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const app = document.querySelector("#app");
 
 let scene = null;
 let play = null;
+let inPhoto = false;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -80,6 +82,20 @@ function renderMenu(state = {}) {
     button.addEventListener("click", () => startGame(id, randomSeed()));
     cards.append(button);
   }
+  const photoBtn = el("button", "btn cream");
+  photoBtn.type = "button";
+  photoBtn.append(document.createTextNode("写真でつくる"));
+  photoBtn.append(el("small", null, "自分の写真から問題を作る"));
+  photoBtn.addEventListener("click", () => {
+    inPhoto = true;
+    openPhotoMode({
+      goMenu: () => {
+        inPhoto = false;
+        renderMenu();
+      },
+    });
+  });
+  cards.append(photoBtn);
   root.append(cards);
   if (state.loading) root.append(el("p", "note", "絵をととのえています…"));
   if (state.error) root.append(el("p", "note", "絵を読み込めませんでした。もう一度開いてください。"));
@@ -419,12 +435,13 @@ async function boot() {
     const params = new URLSearchParams(location.search);
     const difficulty = params.get("d");
     const seed = Number(params.get("s"));
+    if (inPhoto) return;
     if (RULES[difficulty] && Number.isInteger(seed) && seed > 0) startGame(difficulty, seed);
     else renderMenu();
   } catch (error) {
     console.error(error);
     scene = null;
-    renderMenu({ error: true });
+    if (!inPhoto) renderMenu({ error: true });
   }
 }
 

@@ -83,3 +83,26 @@ The generator only uses these five, and only on picture 2:
 Parts that would be mostly covered by something in front are not chosen. Two differences are not placed on overlapping parts.
 
 `node --test test/puzzle.test.mjs` checks that every seed rebuilds the same puzzle.
+
+## 写真でつくる
+
+写真でつくる keeps the picture on the phone. The file is read with `createImageBitmap`, resized on a canvas, and never sent anywhere — there is no upload request and nothing is written to `localStorage`. The upload screen says so: 「写真はスマホの中でだけ処理され、どこにも送られません」.
+
+Pick かんたん (3), ふつう (5), or むずかしい (7). 作り直す rolls a new set from the same photo. 調整する lets a tap add or remove a spot. Play uses the same timer, hints, and gold circles as the Christmas room.
+
+Differences are chosen on detailed areas and kept off the middle of a detected face (eyes and mouth are not warped). Clothes, accessories, and background objects are preferred.
+
+| Type | What it does |
+| --- | --- |
+| recolor | Shifts the hue of a colorful patch, skipping skin-colored pixels |
+| erase | Fills a patch from a neighboring area |
+| move | Shifts that patch and scales it slightly |
+| flip | Mirrors a patch that is not already symmetric |
+| mole | Adds a small dark dot on a cheek |
+| sticker | Draws an original star, heart, snowflake, or ribbon |
+
+かんたん uses large recolor, erase, and sticker changes. ふつう adds a mole and a move. むずかしい keeps the same kinds of change, smaller.
+
+画像で保存 writes one PNG with both pictures, the title 間違い探し, and 間違いは○つ. 答えも保存 draws the gold `#F4C430` circles with a `#0F3D2E` outline. PDFを保存 builds a two-page A4 file in the browser (problem, then answer). Portrait photos are stacked; landscape photos sit side by side. On iPhone the file opens the share sheet when the browser allows it, and otherwise shows an image you can long-press.
+
+`node --test test/photo.test.mjs` checks placement. Sample pictures live in `test/fixtures/` and are drawn for tests — they are not photographs of real people.
