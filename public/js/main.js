@@ -100,7 +100,6 @@ function renderMenu(state = {}) {
   if (state.loading) root.append(el("p", "note", "絵をととのえています…"));
   if (state.error) root.append(el("p", "note", "絵を読み込めませんでした。もう一度開いてください。"));
   app.append(root);
-  publishDebug();
 }
 
 function place(node, view, canvas) {
@@ -108,6 +107,19 @@ function place(node, view, canvas) {
   node.style.top = `${(view.y / canvas[1]) * 100}%`;
   node.style.width = `${(view.w / canvas[0]) * 100}%`;
   node.style.height = `${(view.h / canvas[1]) * 100}%`;
+}
+
+function paintSprite(box, part, view, canvas) {
+  if (view.hidden) return;
+  const img = document.createElement("img");
+  img.className = view.flip ? "part flip" : "part";
+  img.alt = "";
+  img.draggable = false;
+  img.src = asset(view.file || part.file);
+  img.style.zIndex = String(part.z + 1);
+  if (view.filter !== "none") img.style.filter = view.filter;
+  place(img, view, canvas);
+  box.append(img);
 }
 
 function makeScene(side) {
@@ -120,20 +132,19 @@ function makeScene(side) {
   bg.draggable = false;
   bg.src = asset(scene.background);
   box.append(bg);
-  const diffMap = new Map(play.diffs.map((diff) => [diff.partId, diff]));
+  const diffMap = new Map(
+    play.diffs.filter((diff) => diff.type !== "add").map((diff) => [diff.partId, diff]),
+  );
   for (const part of scene.parts) {
-    const diff = side === "b" ? diffMap.get(part.id) : null;
-    const view = partView(part, diff);
-    if (view.hidden) continue;
-    const img = document.createElement("img");
-    img.className = view.flip ? "part flip" : "part";
-    img.alt = "";
-    img.draggable = false;
-    img.src = asset(part.file);
-    img.style.zIndex = String(part.z + 1);
-    if (view.filter !== "none") img.style.filter = view.filter;
-    place(img, view, canvas);
-    box.append(img);
+    const diff = side === "b" ? diffMap.get(part.id) || null : null;
+    paintSprite(box, part, partView(part, diff), canvas);
+  }
+  if (side === "b") {
+    for (const diff of play.diffs) {
+      if (diff.type !== "add") continue;
+      const source = scene.parts.find((part) => part.id === diff.sourceId);
+      paintSprite(box, source, partView(source, diff), canvas);
+    }
   }
   const marks = document.createElementNS(SVG_NS, "svg");
   marks.setAttribute("class", "marks");
@@ -220,11 +231,14 @@ function onTap(event, box) {
     return;
   }
   hit.found = true;
-  const part = scene.parts.find((item) => item.id === hit.partId);
-  addCircle(markGeometry(part, hit), "mark");
+  addCircle(markFor(hit), "mark");
   updateHud();
-  publishDebug();
   if (play.diffs.every((diff) => diff.found)) finish("clear");
+}
+
+function markFor(diff) {
+  const part = scene.parts.find((item) => item.id === diff.partId) || null;
+  return markGeometry(part, diff);
 }
 
 function clearHint() {
@@ -240,19 +254,16 @@ function useHint() {
   if (play.hints != null) play.hintsLeft -= 1;
   clearHint();
   const diff = left[Math.floor(Math.random() * left.length)];
-  const part = scene.parts.find((item) => item.id === diff.partId);
-  addCircle(markGeometry(part, diff), "hint-ring");
+  addCircle(markFor(diff), "hint-ring");
   play.hintTimer = setTimeout(clearHint, 1600);
   updateHud();
-  publishDebug();
 }
 
 function revealRest() {
   for (const diff of play.diffs) {
     if (diff.found) continue;
     diff.found = true;
-    const part = scene.parts.find((item) => item.id === diff.partId);
-    addCircle(markGeometry(part, diff), "mark");
+    addCircle(markFor(diff), "mark");
   }
   updateHud();
 }
@@ -286,7 +297,6 @@ function finish(reason) {
   });
   panel.append(again, back);
   play.root.append(panel);
-  publishDebug();
 }
 
 function tick() {
@@ -396,29 +406,6 @@ function startGame(difficulty, seed) {
   });
   updateHud();
   play.timer = setInterval(tick, 200);
-  publishDebug();
-}
-
-function publishDebug() {
-  window.__machigai = {
-    ready: !!scene,
-    sceneTitle: scene && scene.title,
-    canvas: scene && scene.canvas,
-    status: play ? (play.endReason || "play") : "menu",
-    difficulty: play && play.difficulty,
-    seed: play && play.seed,
-    hintsLeft: play && play.hintsLeft,
-    endReason: play && play.endReason,
-    diffs: play ? play.diffs.map((diff) => {
-      const part = scene.parts.find((item) => item.id === diff.partId);
-      return { ...diff, mark: markGeometry(part, diff) };
-    }) : [],
-    expire() {
-      if (!play || play.seconds == null) return;
-      play.started = Date.now() - (play.seconds + 1) * 1000;
-      tick();
-    },
-  };
 }
 
 async function boot() {

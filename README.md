@@ -15,9 +15,9 @@ Then open `http://127.0.0.1:8765`.
 
 | Button | Differences | What changes | Time | Hints |
 | --- | --- | --- | --- | --- |
-| かんたん | 3 | A big part is removed, or its color shifts a lot | none | unlimited |
-| ふつう | 5 | Nearby color changes, plus one resize and one horizontal flip | 60s | unlimited |
-| むずかしい | 7 | Small parts move a short distance | 45s | 1 |
+| かんたん | 3 | A big part disappears, or its color shifts a lot | none | unlimited |
+| ふつう | 5 | Color, size, a removal, and one flip, swap, or short slide | 60s | unlimited |
+| むずかしい | 7 | Small color shifts, a short slide along a surface, a flip | 45s | 1 |
 
 Only picture 2（その2）is modified. Tap either picture. A correct tap draws a gold circle (`#F4C430`) with a dark-green outline (`#0F3D2E`) on both pictures. The same seed and difficulty rebuild the same puzzle (`?d=easy&s=123456`).
 
@@ -43,18 +43,23 @@ public/scenes/christmas-room/parts/*.png
   "x": 95,
   "y": 450,
   "w": 261,
-  "h": 338
+  "h": 338,
+  "surface": "floor-tree",
+  "rest": "bottom",
+  "slots": [82, 95]
 }
 ```
+
+`surfaces` are the shelf, mantel, rug, floor, hook, and wall. A part’s `slots` are the only left-edge positions it may slide to, and its bottom (or the stocking’s top) stays on that surface. `openings` are empty spots where a small extra part may be added. `mirror: false` skips a flip when the mirrored picture would look the same.
 
 ### Replace the art
 
 1. Export a transparent PNG (or replace `room_bg.jpg`).
 2. Drop it in `parts/` using the same file name, or add a new file and a new `parts` entry.
 3. Set `x`, `y`, `w`, `h` to the box it should fill on the background. Match the image’s aspect ratio so it is not stretched.
-4. Optional `"flip": false` if a mirror image would look the same. Optional `"z"` overrides paint order (higher draws in front). Default order is the array order.
+4. Set `surface`, `rest` (`bottom`, `top`, or `pin`), and `slots` so the part sits on a real surface. Optional `"mirror": false` if a mirror image would look the same. Optional `"z"` overrides paint order (higher draws in front). Default order is the array order.
 
-No code change is required for a new part or a replaced file. Reload the page.
+No code change is required for a new part or a replaced file, as long as the new part names a surface and slots that keep it on that surface. Reload the page.
 
 ### Add another theme
 
@@ -70,17 +75,19 @@ The first entry in that list is the theme the game loads.
 
 ## Difference types
 
-The generator only uses these five, and only on picture 2:
+The generator only changes picture 2, and only in ways that still look like the same room. A layout that floats an object, overlaps a neighbor, or leaves its surface is thrown away and built again.
 
 | Type | In the game | How it is drawn |
 | --- | --- | --- |
-| 色を変える | かんたん (large shift), ふつう (nearby hue) | CSS `hue-rotate` / `saturate` on that PNG |
-| 消す | かんたん | The part is left out of picture 2 |
-| ちょっと動かす | むずかしい | `x` / `y` change, kept on the canvas and off other parts |
-| 大きさを変える | ふつう | Width and height scale around the part’s center |
-| 左右反転 | ふつう | `scaleX(-1)` |
+| 色を変える | かんたん is a big shift, むずかしい is a small one | CSS `hue-rotate` / `saturate` on that PNG |
+| 消す | any difficulty, bigger objects on かんたん | The part is left out, so the background shows through |
+| 入れ替える | a similar part on the same surface | The other PNG, same footprint, still resting on that surface |
+| 足す | a listed empty opening | A small extra copy, sitting in that free spot |
+| 大きさを変える | bigger on かんたん, barely on むずかしい | Scale from the resting edge, so it stays on the surface |
+| ちょっと動かす | a short slide on ふつう and むずかしい | Another `slots` entry on the same surface, never up or down |
+| 左右反転 | a part that does not look the same mirrored | `scaleX(-1)` in place |
 
-Parts that would be mostly covered by something in front are not chosen. Two differences are not placed on overlapping parts.
+Differences are spread across the picture and do not touch.
 
 `node --test test/puzzle.test.mjs` checks that every seed rebuilds the same puzzle.
 
@@ -90,7 +97,7 @@ Parts that would be mostly covered by something in front are not chosen. Two dif
 
 Pick かんたん (3), ふつう (5), or むずかしい (7). 作り直す rolls a new set from the same photo. 調整する lets a tap add or remove a spot. Play uses the same timer, hints, and gold circles as the Christmas room.
 
-Differences are chosen on detailed areas and kept off the middle of a detected face (eyes and mouth are not warped). Clothes, accessories, and background objects are preferred.
+Differences are chosen on detailed areas and kept off the eyes and mouth. Clothes, accessories, and background objects are preferred. Each change is feathered into the surrounding color and texture, so it does not leave a hard box or a smeared patch.
 
 | Type | What it does |
 | --- | --- |

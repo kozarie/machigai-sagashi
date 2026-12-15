@@ -53,17 +53,36 @@ function blend(data, w, h, x, y, rgba, amount) {
   data[i + 2] = data[i + 2] + (rgba[2] - data[i + 2]) * a;
 }
 
-function feather(dx, dy, r, innerRatio = 0.94) {
+function feather(dx, dy, r, innerRatio = 0.52) {
   const d = Math.hypot(dx, dy);
   if (d >= r) return 0;
   const inner = r * innerRatio;
   if (d <= inner) return 1;
   const t = (d - inner) / (r - inner);
-  return 1 - t * t;
+  const s = t * t * (3 - 2 * t);
+  return 1 - s;
 }
 
-function closeColor(a, b) {
-  return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 78;
+function featureRects(face) {
+  if (!face) return [];
+  return [
+    {
+      x: face.x + face.w * 0.14,
+      y: face.y + face.h * 0.16,
+      w: face.w * 0.72,
+      h: face.h * 0.22,
+    },
+    {
+      x: face.x + face.w * 0.28,
+      y: face.y + face.h * 0.55,
+      w: face.w * 0.44,
+      h: face.h * 0.2,
+    },
+  ];
+}
+
+function hitsFeatures(x, y, rad, face) {
+  return featureRects(face).some((rect) => circleHitsRect(x, y, rad, rect));
 }
 
 function headZone(face) {
@@ -309,6 +328,7 @@ function placeTyped(type, data, w, h, analysis, existing, rng, difficulty, relax
     if (type === "mole") {
       if (cell.skin < 0.62) continue;
       if (!isCheek(cell.x, cell.y, analysis.face, analysis.core)) continue;
+      if (featureRects(analysis.face).some((rect) => inRect(cell.x, cell.y, rect))) continue;
       const spot = { type, x: cell.x, y: cell.y, r: moleR };
       if (overlaps(spot, existing, 8)) continue;
       return spot;
@@ -319,6 +339,7 @@ function placeTyped(type, data, w, h, analysis, existing, rng, difficulty, relax
     if (type === "recolor" && cell.color < 14) continue;
     if (cell.skin > skinLimit) continue;
     if (circleHitsRect(cell.x, cell.y, r, analysis.core)) continue;
+    if (hitsFeatures(cell.x, cell.y, r, analysis.face)) continue;
     if (type !== "sticker" && circleHitsRect(cell.x, cell.y, r, headZone(analysis.face))) continue;
     const spot = { type, x: cell.x, y: cell.y, r };
     if (type === "recolor") {
@@ -331,13 +352,17 @@ function placeTyped(type, data, w, h, analysis, existing, rng, difficulty, relax
       const ang = rng() * Math.PI * 2;
       spot.dx = Math.round(Math.cos(ang) * dist);
       spot.dy = Math.round(Math.sin(ang) * dist);
-      spot.scale = rng() < 0.5 ? level.scale : Number((1 / level.scale).toFixed(3));
-      const reach = r * spot.scale;
+      spot.scale = 1;
       const nx = spot.x + spot.dx;
       const ny = spot.y + spot.dy;
-      if (nx < reach || ny < reach || nx > w - reach || ny > h - reach) continue;
-      if (circleHitsRect(nx, ny, reach, analysis.core)) continue;
-      if (circleHitsRect(nx, ny, reach, headZone(analysis.face))) continue;
+      if (nx < r || ny < r || nx > w - r || ny > h - r) continue;
+      if (circleHitsRect(nx, ny, r, analysis.core)) continue;
+      if (hitsFeatures(nx, ny, r, analysis.face)) continue;
+      if (circleHitsRect(nx, ny, r, headZone(analysis.face))) continue;
+      const from = patchMean(data, w, h, cell.x, cell.y, r);
+      const to = patchMean(data, w, h, nx, ny, r);
+      const drift = Math.abs(from[0] - to[0]) + Math.abs(from[1] - to[1]) + Math.abs(from[2] - to[2]);
+      if (drift > 130) continue;
     }
     if (type === "sticker") {
       spot.kind = ["star", "heart", "snowflake", "ribbon"][Math.floor(rng() * 4)];
@@ -401,13 +426,16 @@ export function spotAtPoint(data, width, height, x, y, difficulty, existing) {
     ? Math.max(4, cssToImage(level.moleCss, width, height))
     : Math.max(8, cssToImage(level.css, width, height));
   if (type !== "mole" && circleHitsRect(x, y, radius, analysis.core)) return null;
+  if (type !== "mole" && hitsFeatures(x, y, radius, analysis.face)) return null;
+  if (type === "mole" && featureRects(analysis.face).some((rect) => inRect(x, y, rect))) return null;
   const spot = { type, x, y, r: radius };
   if (type === "recolor") spot.hue = level.hue[0] + 8;
   if (type === "move") {
     spot.dx = Math.round(cssToImage(level.moveCss, width, height));
     spot.dy = 0;
-    spot.scale = level.scale;
-    if (circleHitsRect(x + spot.dx, y, radius * spot.scale, analysis.core)) return null;
+    spot.scale = 1;
+    if (circleHitsRect(x + spot.dx, y, radius, analysis.core)) return null;
+    if (hitsFeatures(x + spot.dx, y, radius, analysis.face)) return null;
   }
   if (type === "sticker") spot.kind = "star";
   if (overlaps(spot, existing, 6)) return null;
@@ -427,27 +455,27 @@ function recolor(src, dst, w, h, diff) {
       const f = feather(x - cx, y - cy, r, 0.94);
       if (f <= 0) continue;
       const px = read(src, w, h, x, y);
-      if (isSkin(px[0], px[1], px[2]) || !closeColor(px, base)) continue;
+      if (isSkin(px[0], px[1], px[2])) continue;
       const [hh, s, l] = rgbToHsl(px[0], px[1], px[2]);
       if (s < 0.12) continue;
-      const rgb = hslToRgb((hh + hue / 360) % 1, Math.min(1, s * 1.2), l);
-      blend(dst, w, h, x, y, rgb, f);
+      const colorDist = Math.abs(px[0] - base[0]) + Math.abs(px[1] - base[1]) + Math.abs(px[2] - base[2]);
+      const match = colorDist < 40 ? 1 : colorDist < 78 ? 1 - (colorDist - 40) / 38 : 0;
+      if (match <= 0) continue;
+      const rgb = hslToRgb((hh + hue / 360) % 1, Math.min(1, s * 1.12), l);
+      blend(dst, w, h, x, y, rgb, f * match);
     }
   }
 }
 
-function averagePatch(src, w, h, cx, cy, r, ring) {
+function patchMean(src, w, h, cx, cy, r) {
   let rs = 0;
   let gs = 0;
   let bs = 0;
   let n = 0;
-  const step = Math.max(1, Math.round(r / 7));
-  const inner = ring ? r * 0.9 : 0;
-  const outer = ring ? r * 1.2 : r;
-  for (let y = cy - outer; y <= cy + outer; y += step) {
-    for (let x = cx - outer; x <= cx + outer; x += step) {
-      const d = Math.hypot(x - cx, y - cy);
-      if (d > outer || d < inner) continue;
+  const step = Math.max(1, Math.round(r / 6));
+  for (let y = cy - r; y <= cy + r; y += step) {
+    for (let x = cx - r; x <= cx + r; x += step) {
+      if (Math.hypot(x - cx, y - cy) > r) continue;
       const px = read(src, w, h, x, y);
       if (isSkin(px[0], px[1], px[2])) continue;
       rs += px[0];
@@ -460,62 +488,80 @@ function averagePatch(src, w, h, cx, cy, r, ring) {
   return [rs / n, gs / n, bs / n];
 }
 
-function neighborShift(src, w, h, cx, cy, r) {
-  const border = averagePatch(src, w, h, cx, cy, r, true);
-  const gap = Math.max(12, r * 2.05);
-  const options = [[gap, 0], [-gap, 0], [0, gap], [0, -gap], [gap * 0.7, gap * 0.7], [-gap * 0.7, gap * 0.7]];
+function flatDonor(src, w, h, cx, cy, r) {
+  const gap = Math.max(10, r * 1.75);
+  const options = [[gap, 0], [-gap, 0], [0, gap], [0, -gap], [gap * 0.65, gap * 0.65], [-gap * 0.65, gap * 0.65]];
   let best = null;
-  let bestScore = Infinity;
+  let bestDetail = Infinity;
   for (const [dx, dy] of options) {
     const sx = cx + dx;
     const sy = cy + dy;
     if (sx < r || sy < r || sx > w - r || sy > h - r) continue;
-    const win = sampleWindow(src, w, h, sx, sy, Math.max(4, r * 0.85));
+    const win = sampleWindow(src, w, h, sx, sy, Math.max(4, r * 0.65));
     if (win.skin > 0.12) continue;
-    const avg = averagePatch(src, w, h, sx, sy, r * 0.7, false);
-    const color = Math.abs(avg[0] - border[0]) + Math.abs(avg[1] - border[1]) + Math.abs(avg[2] - border[2]);
-    const score = color * 0.45 + win.detail * 4;
-    if (score < bestScore) {
-      bestScore = score;
+    if (win.detail < bestDetail) {
+      bestDetail = win.detail;
       best = [dx, dy];
     }
   }
-  return best || [0, -gap];
+  if (!best || bestDetail > 26) return null;
+  return best;
+}
+
+function matchedSample(sample, fromMean, toMean) {
+  return [
+    sample[0] + (toMean[0] - fromMean[0]),
+    sample[1] + (toMean[1] - fromMean[1]),
+    sample[2] + (toMean[2] - fromMean[2]),
+  ];
 }
 
 function erase(src, dst, w, h, diff) {
   const { x: cx, y: cy, r } = diff;
-  const [sx, sy] = neighborShift(src, w, h, cx, cy, r);
+  const donor = flatDonor(src, w, h, cx, cy, r);
+  const ring = patchMean(src, w, h, cx, cy, r * 1.2);
+  const donorMean = donor ? patchMean(src, w, h, cx + donor[0], cy + donor[1], r * 0.7) : ring;
   const x0 = Math.max(0, Math.floor(cx - r));
   const x1 = Math.min(w - 1, Math.ceil(cx + r));
   const y0 = Math.max(0, Math.floor(cy - r));
   const y1 = Math.min(h - 1, Math.ceil(cy + r));
   for (let y = y0; y <= y1; y += 1) {
     for (let x = x0; x <= x1; x += 1) {
-      const f = feather(x - cx, y - cy, r);
+      const f = feather(x - cx, y - cy, r, 0.34);
       if (f <= 0) continue;
-      blend(dst, w, h, x, y, read(src, w, h, x + sx, y + sy), f);
+      let rgb;
+      if (donor) {
+        rgb = matchedSample(read(src, w, h, x + donor[0], y + donor[1]), donorMean, ring);
+      } else {
+        const grain = read(src, w, h, cx + (x - cx) * 1.2, cy + (y - cy) * 1.2);
+        rgb = [
+          ring[0] * 0.78 + grain[0] * 0.22,
+          ring[1] * 0.78 + grain[1] * 0.22,
+          ring[2] * 0.78 + grain[2] * 0.22,
+        ];
+      }
+      blend(dst, w, h, x, y, rgb, f);
     }
   }
 }
 
 function movePatch(src, dst, w, h, diff) {
   erase(src, dst, w, h, diff);
-  const { x: cx, y: cy, r, dx = 0, dy = 0, scale = 1 } = diff;
+  const { x: cx, y: cy, r, dx = 0, dy = 0 } = diff;
   const nx = cx + dx;
   const ny = cy + dy;
-  const rr = r * scale;
-  const x0 = Math.max(0, Math.floor(nx - rr));
-  const x1 = Math.min(w - 1, Math.ceil(nx + rr));
-  const y0 = Math.max(0, Math.floor(ny - rr));
-  const y1 = Math.min(h - 1, Math.ceil(ny + rr));
+  const srcMean = patchMean(src, w, h, cx, cy, r * 0.75);
+  const destMean = patchMean(src, w, h, nx, ny, r);
+  const x0 = Math.max(0, Math.floor(nx - r));
+  const x1 = Math.min(w - 1, Math.ceil(nx + r));
+  const y0 = Math.max(0, Math.floor(ny - r));
+  const y1 = Math.min(h - 1, Math.ceil(ny + r));
   for (let y = y0; y <= y1; y += 1) {
     for (let x = x0; x <= x1; x += 1) {
-      const f = feather(x - nx, y - ny, rr);
+      const f = feather(x - nx, y - ny, r, 0.4);
       if (f <= 0) continue;
-      const ox = cx + (x - nx) / scale;
-      const oy = cy + (y - ny) / scale;
-      blend(dst, w, h, x, y, read(src, w, h, ox, oy), f);
+      const sample = read(src, w, h, cx + (x - nx), cy + (y - ny));
+      blend(dst, w, h, x, y, matchedSample(sample, srcMean, destMean), f);
     }
   }
 }
@@ -528,7 +574,7 @@ function flipPatch(src, dst, w, h, diff) {
   const y1 = Math.min(h - 1, Math.ceil(cy + r));
   for (let y = y0; y <= y1; y += 1) {
     for (let x = x0; x <= x1; x += 1) {
-      const f = feather(x - cx, y - cy, r);
+      const f = feather(x - cx, y - cy, r, 0.46);
       if (f <= 0) continue;
       const mx = cx - (x - cx);
       blend(dst, w, h, x, y, read(src, w, h, mx, y), f);
@@ -549,7 +595,7 @@ function insidePolygon(x, y, pts) {
   return hit;
 }
 
-function fillPolygon(data, w, h, pts, rgba) {
+function fillPolygon(data, w, h, pts, rgba, falloff) {
   let minX = w;
   let minY = h;
   let maxX = 0;
@@ -566,7 +612,13 @@ function fillPolygon(data, w, h, pts, rgba) {
   const y1 = Math.min(h - 1, Math.ceil(maxY));
   for (let y = y0; y <= y1; y += 1) {
     for (let x = x0; x <= x1; x += 1) {
-      if (insidePolygon(x + 0.5, y + 0.5, pts)) blend(data, w, h, x, y, rgba, 1);
+      if (!insidePolygon(x + 0.5, y + 0.5, pts)) continue;
+      let amount = 1;
+      if (falloff) {
+        amount = feather(x + 0.5 - falloff.cx, y + 0.5 - falloff.cy, falloff.r, 0.48);
+        if (amount <= 0) continue;
+      }
+      blend(data, w, h, x, y, rgba, amount);
     }
   }
 }
@@ -582,8 +634,8 @@ function starPoints(cx, cy, r) {
 }
 
 function drawStar(data, w, h, cx, cy, r) {
-  fillPolygon(data, w, h, starPoints(cx, cy, r), [15, 61, 46, 255]);
-  fillPolygon(data, w, h, starPoints(cx, cy, r * 0.78), [244, 196, 48, 255]);
+  fillPolygon(data, w, h, starPoints(cx, cy, r), [15, 61, 46, 255], { cx, cy, r });
+  fillPolygon(data, w, h, starPoints(cx, cy, r * 0.78), [244, 196, 48, 255], { cx, cy, r: r * 0.9 });
 }
 
 function drawHeart(data, w, h, cx, cy, r) {
@@ -594,9 +646,9 @@ function drawHeart(data, w, h, cx, cy, r) {
     const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
     pts.push([cx + (x / 17) * r, cy - (y / 17) * r * 0.95]);
   }
-  fillPolygon(data, w, h, pts, [15, 61, 46, 255]);
+  fillPolygon(data, w, h, pts, [15, 61, 46, 255], { cx, cy, r });
   const inner = pts.map(([x, y]) => [cx + (x - cx) * 0.78, cy + (y - cy) * 0.78]);
-  fillPolygon(data, w, h, inner, [215, 38, 61, 255]);
+  fillPolygon(data, w, h, inner, [215, 38, 61, 255], { cx, cy, r: r * 0.9 });
 }
 
 function drawLine(data, w, h, x0, y0, x1, y1, radius, rgba) {
@@ -628,13 +680,14 @@ function drawSnowflake(data, w, h, cx, cy, r) {
 }
 
 function drawRibbon(data, w, h, cx, cy, r) {
+  const fall = { cx, cy, r: r * 1.05 };
   const loop = (ox, oy) => {
     const pts = [];
     for (let i = 0; i <= 24; i += 1) {
       const t = (i / 24) * Math.PI * 2;
       pts.push([cx + ox + Math.cos(t) * r * 0.42, cy + oy + Math.sin(t) * r * 0.32]);
     }
-    fillPolygon(data, w, h, pts, [215, 38, 61, 255]);
+    fillPolygon(data, w, h, pts, [215, 38, 61, 255], fall);
   };
   loop(-r * 0.28, -r * 0.05);
   loop(r * 0.28, -r * 0.05);
@@ -643,14 +696,14 @@ function drawRibbon(data, w, h, cx, cy, r) {
     [cx + r * 0.16, cy],
     [cx + r * 0.42, cy + r * 0.85],
     [cx + r * 0.08, cy + r * 0.7],
-  ], [244, 196, 48, 255]);
+  ], [244, 196, 48, 255], fall);
   fillPolygon(data, w, h, [
     [cx - r * 0.16, cy],
     [cx + r * 0.16, cy],
     [cx - r * 0.42, cy + r * 0.85],
     [cx - r * 0.08, cy + r * 0.7],
-  ], [27, 127, 76, 255]);
-  fillPolygon(data, w, h, starPoints(cx, cy + r * 0.05, r * 0.2), [15, 61, 46, 255]);
+  ], [27, 127, 76, 255], fall);
+  fillPolygon(data, w, h, starPoints(cx, cy + r * 0.05, r * 0.2), [15, 61, 46, 255], fall);
 }
 
 function drawSticker(data, w, h, diff) {
