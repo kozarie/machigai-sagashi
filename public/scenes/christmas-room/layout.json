@@ -1,0 +1,24 @@
+{
+  "id": "christmas-room",
+  "title": "クリスマスの部屋",
+  "canvas": [1152, 864],
+  "background": "room_bg.jpg",
+  "parts": [
+    { "id": "tree", "file": "parts/tree.png", "x": 95, "y": 450, "w": 261, "h": 338 },
+    { "id": "present_red", "file": "parts/present_red.png", "x": 290, "y": 686, "w": 96, "h": 107 },
+    { "id": "present_green", "file": "parts/present_green.png", "x": 403, "y": 711, "w": 82, "h": 90 },
+    { "id": "snowman", "file": "parts/snowman.png", "x": 946, "y": 641, "w": 89, "h": 135 },
+    { "id": "stocking", "file": "parts/stocking.png", "x": 960, "y": 355, "w": 73, "h": 101 },
+    { "id": "wreath", "file": "parts/wreath.png", "x": 508, "y": 90, "w": 132, "h": 135 },
+    { "id": "teddy", "file": "parts/teddy.png", "x": 667, "y": 652, "w": 106, "h": 124 },
+    { "id": "candy_cane", "file": "parts/candy_cane.png", "x": 902, "y": 261, "w": 40, "h": 79 },
+    { "id": "cake", "file": "parts/cake.png", "x": 464, "y": 368, "w": 75, "h": 68 },
+    { "id": "cocoa", "file": "parts/cocoa.png", "x": 390, "y": 380, "w": 53, "h": 56 },
+    { "id": "candle", "file": "parts/candle.png", "x": 565, "y": 371, "w": 41, "h": 65 },
+    { "id": "gingerbread", "file": "parts/gingerbread.png", "x": 642, "y": 380, "w": 45, "h": 56 },
+    { "id": "chicken", "file": "parts/chicken.png", "x": 538, "y": 452, "w": 73, "h": 56 },
+    { "id": "cat", "file": "parts/cat.png", "x": 453, "y": 680, "w": 131, "h": 96 },
+    { "id": "lamp", "file": "parts/lamp.png", "x": 1048, "y": 256, "w": 65, "h": 84 },
+    { "id": "clock", "file": "parts/clock.png", "x": 710, "y": 374, "w": 55, "h": 62 }
+  ]
+}
